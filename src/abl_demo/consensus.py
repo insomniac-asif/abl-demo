@@ -88,13 +88,27 @@ class ConsensusManager:
 
         The proposer implicitly approves its own proposal. Any peer that never
         weighed in is treated as ABSTAIN — which, because we demand unanimity,
-        is enough to withhold the action (silence is not consent)."""
+        is enough to withhold the action (silence is not consent). Only replies
+        from known peers for this proposal count. Duplicate replies count once:
+        REJECT overrides ABSTAIN, and neither can be erased by APPROVE.
+        """
         votes: dict[AgentID, Vote] = {a: Vote.ABSTAIN for a in ALL_AGENTS}
         votes[proposal.proposer] = Vote.APPROVE
+        replied: set[AgentID] = set()
         for ch in challenges:
-            if ch.challenger == proposal.proposer:
+            if (
+                ch.proposal_id != proposal.id
+                or ch.challenger not in ALL_AGENTS
+                or ch.challenger == proposal.proposer
+            ):
                 continue
-            votes[ch.challenger] = ch.vote
+            if (
+                ch.challenger not in replied
+                or ch.vote is Vote.REJECT
+                or votes[ch.challenger] is Vote.APPROVE
+            ):
+                votes[ch.challenger] = ch.vote
+            replied.add(ch.challenger)
         return votes
 
     @staticmethod
