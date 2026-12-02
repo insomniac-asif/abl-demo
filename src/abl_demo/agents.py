@@ -59,7 +59,7 @@ class BaseAgent:
         return ch
 
     def _review(self, proposal: Proposal) -> tuple[str, Vote]:
-        """Default review: ask the provider, approve unless it flags a concern.
+        """Default review: abstain on blank text, approve unless it flags a concern.
 
         Subclasses override the prompt to reflect their domain lens."""
         text = self._provider.complete(
@@ -68,6 +68,8 @@ class BaseAgent:
             f"Reply with your concern, or 'no concern'. Prefix REJECT to veto.\n"
             f"Rationale: {proposal.rationale}",
         )
+        if not text.strip():
+            return text, Vote.ABSTAIN
         vote = Vote.REJECT if "REJECT" in text.upper() else Vote.APPROVE
         return text, vote
 
