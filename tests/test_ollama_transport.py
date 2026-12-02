@@ -72,18 +72,28 @@ def test_complete_sends_local_request_and_decodes_response(
     assert body["stream"] is False
 
 
+@pytest.mark.parametrize("failure_at", ["open", "read"])
 @pytest.mark.parametrize(
-    "error",
+    "error_type",
     [
-        pytest.param(OSError("synthetic connection refused"), id="os-error"),
-        pytest.param(
-            urllib.error.URLError("synthetic connection refused"), id="url-error"
-        ),
-        pytest.param(TimeoutError("synthetic timeout"), id="timeout"),
+        pytest.param(OSError, id="os-error"),
+        pytest.param(urllib.error.URLError, id="url-error"),
+        pytest.param(TimeoutError, id="timeout"),
     ],
 )
-def test_complete_wraps_transport_failure_with_local_context(offline_urlopen, error):
-    offline_urlopen.side_effect = error
+def test_complete_wraps_transport_failure_with_local_context(
+    monkeypatch, offline_urlopen, error_type, failure_at
+):
+    error = error_type("synthetic transport failure")
+    response = None
+    if failure_at == "open":
+        offline_urlopen.side_effect = error
+    else:
+        # A connection can succeed before reading the response fails.
+        response = BytesIO()
+        monkeypatch.setattr(response, "read", Mock(side_effect=error))
+        offline_urlopen.side_effect = None
+        offline_urlopen.return_value = response
 
     with pytest.raises(RuntimeError) as caught:
         OllamaProvider(model="fictional-model").complete("Review stock.", "Count items.")
@@ -94,3 +104,6 @@ def test_complete_wraps_transport_failure_with_local_context(offline_urlopen, er
         "http://localhost:11434 (model 'fictional-model'). Is it running?"
     )
     assert caught.value.__cause__ is error
+    if response is not None:
+        response.read.assert_called_once_with()
+        assert response.closed
