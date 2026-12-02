@@ -13,7 +13,8 @@ def test_replay_preserves_publication_order_and_format(monkeypatch):
     for sender, topic, payload, timestamp in (
         (AgentID.AURORA, "proposals", "sample proposal", 1000.1234),
         (AgentID.BOREA, "challenges", "sample review", 1000.5),
-        (AgentID.LIS, "decisions", "sample decision", 1001.9876),
+        (AgentID.LIS, "decisions", "sample decision", 1000.5),
+        (AgentID.AURORA, "updates", "sample update", 999.9876),
     ):
         # publish() looks up Message in the bus module; keep the real envelope.
         monkeypatch.setattr(bus_module, "Message", partial(Message, created_at=timestamp))
@@ -22,10 +23,12 @@ def test_replay_preserves_publication_order_and_format(monkeypatch):
         messages.append(message)
 
     # Timestamps round to three decimals; sender names align right in six columns.
+    # Tied timestamps and a clock rollback must preserve publication order.
     expected = (
         "1000.123  aurora  proposals\n"
         "1000.500   borea  challenges\n"
-        "1001.988     lis  decisions"
+        "1000.500     lis  decisions\n"
+        "999.988  aurora  updates"
     )
     assert bus.transcript == messages
     assert bus.replay() == expected
@@ -43,13 +46,19 @@ def test_replay_is_empty_before_publication():
 def test_transcript_list_is_isolated_from_caller_mutation(monkeypatch):
     monkeypatch.setattr(bus_module, "Message", partial(Message, created_at=2000.0))
     bus = PeerBus()
+    foreign = Message(AgentID.LIS, "external", "fictional entry", created_at=2001.0)
+    empty_transcript = bus.transcript
+    empty_transcript.append(foreign)
+    assert bus.transcript == []
+    assert bus.replay() == ""
+
     first = bus.publish(AgentID.AURORA, "proposals", "sample proposal")
     second = bus.publish(AgentID.BOREA, "challenges", "sample review")
+    assert empty_transcript == [foreign]
     original_replay = bus.replay()
     transcript = bus.transcript
     assert transcript == [first, second]
 
-    foreign = Message(AgentID.LIS, "external", "fictional entry", created_at=2001.0)
     # Exercise list-container isolation without requiring deep copies of messages.
     transcript.append(foreign)
     assert bus.transcript == [first, second]
