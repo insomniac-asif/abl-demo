@@ -40,7 +40,7 @@ class PeerBus:
         msg = Message(sender=sender, topic=topic, payload=payload)
         self._transcript.append(msg)
         logger.info("[bus] %s -> %s", sender.value, topic)
-        for agent, handler in self._subscribers.get(topic, []):
+        for agent, handler in tuple(self._subscribers.get(topic, [])):
             if agent == sender:
                 continue  # an agent doesn't react to its own broadcast
             handler(msg)
